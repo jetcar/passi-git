@@ -1,0 +1,51 @@
+[package]
+name = "passi-git"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "passi_git"
+path = "src/lib.rs"
+
+[[bin]]
+name = "passi-git"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", features = ["serde"] }
+flate2 = "1"
+futures-util = "0.3"
+getrandom = "0.3"
+hmac = "0.12"
+jsonwebtoken = "9"
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-postgres = { version = "0.7", features = ["with-chrono-0_4", "with-uuid-1"] }
+tokio-util = { version = "0.7", features = ["io"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+deprecated = "allow"
+dead_code = "allow"
+
+[lints.clippy]
+items_after_test_module = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
