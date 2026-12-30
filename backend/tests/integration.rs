@@ -459,3 +459,63 @@ async fn security_boundaries_and_oci_v2_reservation() {
     assert!(git_ops::validate_owner("v2").is_err());
     assert!(git_ops::validate_owner("api").is_err());
 }
+
+#[tokio::test]
+async fn logout_sets_logged_out_cookie_and_forces_prompt_login() {
+    let srv = spawn_test_server(true).await;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("client");
+
+    // 1. POST /auth/logout returns 204 and sets passi_git_logged_out=1 + clears session
+    let logout_resp = client
+        .post(format!("{}/auth/logout", srv.base_url))
+        .send()
+        .await
+        .expect("logout");
+    assert_eq!(logout_resp.status(), 204);
+    let set_cookies: Vec<String> = logout_resp
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|v| v.to_str().ok().map(str::to_owned))
+        .collect();
+    assert!(set_cookies.iter().any(|c| c.starts_with("passi_git_session=;")));
+    assert!(set_cookies.iter().any(|c| c.starts_with("passi_git_logged_out=1;")));
+
+    // 2. GET /auth/login WITH passi_git_logged_out=1 MUST append prompt=login
+    let login_after_logout = client
+        .get(format!("{}/auth/login?return_url=/", srv.base_url))
+        .header("cookie", "passi_git_logged_out=1")
+        .send()
+        .await
+        .expect("login after logout");
+    assert_eq!(login_after_logout.status(), 307);
+    let loc = login_after_logout
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .expect("location");
+    assert!(
+        loc.contains("prompt=login"),
+        "expected prompt=login in redirect: {loc}"
+    );
+
+    // 3. GET /auth/login WITHOUT passi_git_logged_out does NOT force prompt=login
+    let login_normal = client
+        .get(format!("{}/auth/login?return_url=/", srv.base_url))
+        .send()
+        .await
+        .expect("normal login");
+    assert_eq!(login_normal.status(), 307);
+    let loc_normal = login_normal
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .expect("location");
+    assert!(
+        !loc_normal.contains("prompt=login"),
+        "unexpected prompt=login in normal redirect: {loc_normal}"
+    );
+}

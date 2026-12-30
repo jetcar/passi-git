@@ -26,6 +26,7 @@ use std::{
 use tokio::sync::Mutex;
 
 pub const SESSION_COOKIE_NAME: &str = "passi_git_session";
+pub const LOGGED_OUT_COOKIE_NAME: &str = "passi_git_logged_out";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthSource {
@@ -201,6 +202,18 @@ fn build_session_cookie(raw_token: &str, max_age_secs: i64, secure: bool) -> Str
 fn clear_session_cookie(secure: bool) -> String {
     let secure_attr = if secure { "; Secure" } else { "" };
     format!("{SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_attr}")
+}
+
+fn build_logged_out_cookie(secure: bool) -> String {
+    let secure_attr = if secure { "; Secure" } else { "" };
+    format!(
+        "{LOGGED_OUT_COOKIE_NAME}=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400{secure_attr}"
+    )
+}
+
+fn clear_logged_out_cookie(secure: bool) -> String {
+    let secure_attr = if secure { "; Secure" } else { "" };
+    format!("{LOGGED_OUT_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{secure_attr}")
 }
 
 /// Validates CSRF for mutating browser-session requests (bypassed for PAT `Authorization` header).
@@ -498,6 +511,7 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Me
 
 async fn login(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<LoginQuery>,
 ) -> Result<Response, AppError> {
     let return_url = safe_return_url(&query.return_url).to_owned();
@@ -539,7 +553,16 @@ async fn login(
         enc(&nonce),
         enc(&challenge),
     );
-    if let Some(prompt) = query.prompt.as_deref().filter(|p| !p.trim().is_empty()) {
+    let effective_prompt = query
+        .prompt
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .or_else(|| {
+            (extract_cookie(&headers, LOGGED_OUT_COOKIE_NAME).as_deref() == Some("1"))
+                .then_some("login")
+        });
+    if let Some(prompt) = effective_prompt {
         url.push_str("&prompt=");
         url.push_str(&enc(prompt));
     }
@@ -633,6 +656,9 @@ async fn callback(
     if let Ok(val) = HeaderValue::from_str(&cookie) {
         response.headers_mut().append(header::SET_COOKIE, val);
     }
+    if let Ok(val) = HeaderValue::from_str(&clear_logged_out_cookie(state.config.is_https())) {
+        response.headers_mut().append(header::SET_COOKIE, val);
+    }
     Ok(response)
 }
 
@@ -643,6 +669,9 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
     revoke_cookie_session(&state, &headers).await;
     let mut response = StatusCode::NO_CONTENT.into_response();
     if let Ok(val) = HeaderValue::from_str(&clear_session_cookie(state.config.is_https())) {
+        response.headers_mut().append(header::SET_COOKIE, val);
+    }
+    if let Ok(val) = HeaderValue::from_str(&build_logged_out_cookie(state.config.is_https())) {
         response.headers_mut().append(header::SET_COOKIE, val);
     }
     Ok(response)
@@ -657,6 +686,9 @@ async fn slo(
     let return_url = safe_return_url(&query.return_url);
     let mut response = Redirect::to(return_url).into_response();
     if let Ok(val) = HeaderValue::from_str(&clear_session_cookie(state.config.is_https())) {
+        response.headers_mut().append(header::SET_COOKIE, val);
+    }
+    if let Ok(val) = HeaderValue::from_str(&build_logged_out_cookie(state.config.is_https())) {
         response.headers_mut().append(header::SET_COOKIE, val);
     }
     response

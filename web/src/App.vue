@@ -13,6 +13,7 @@ const loadingMe = ref(true);
 const page = ref<Page>('repos');
 const selectedRepo = ref<{ owner: string; name: string } | null>(null);
 const authError = ref<string | null>(null);
+const sessionEpoch = ref(0);
 
 async function loadMe() {
   loadingMe.value = true;
@@ -63,6 +64,7 @@ async function doLogout() {
     await api.logout();
   } finally {
     await loadMe();
+    sessionEpoch.value += 1;
     navigate('repos');
   }
 }
@@ -135,6 +137,7 @@ onMounted(() => {
 
       <RepoList
         v-if="page === 'repos'"
+        :key="sessionEpoch"
         :me="me"
         @open="openRepo"
       />
